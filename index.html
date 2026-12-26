@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Demo Kriptografi Transaksi Blockchain</title>
-<meta name="claude:search" content="Demo interaktif keamanan transaksi blockchain: membuat tanda tangan digital ECDSA, menambang blok SHA-256, mencoba memanipulasi data, dan membandingkan kecepatan algoritma di browser.">
+<title>Demo SHA-256, ECDSA, dan RSA pada Blockchain</title>
+<meta name="claude:search" content="Demo interaktif keamanan transaksi blockchain: membuat tanda tangan digital ECDSA atau RSA, menambang blok SHA-256, mencoba memanipulasi data, dan membandingkan kecepatan algoritma di browser.">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--tx:#17202e;--mut:#5b6678;--line:#d9dee7;--acc:#1f5fbf;--ok:#17794a;--bad:#c0362c}
 @media(prefers-color-scheme:dark){:root{--bg:#11151c;--card:#1a202a;--tx:#e8ecf3;--mut:#9aa5b8;--line:#2d3644;--acc:#6ea8ff;--ok:#4fcf8f;--bad:#ff7b72}}
@@ -16,10 +16,10 @@ button{cursor:pointer}button.p{background:var(--acc);border-color:var(--acc);col
 .blk{border:2px solid var(--ok);border-radius:8px;padding:10px;margin-top:10px}.blk.x{border-color:var(--bad)}
 table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left}
 </style></head><body><main>
-<h1>Kriptografi pada Transaksi Blockchain</h1>
-<div class="mut">Demo berjalan sepenuhnya di browser Anda (Web Crypto API): ECDSA P-256 untuk tanda tangan, SHA-256 untuk hash dan Merkle root. Saldo dan akun hanya simulasi.</div>
+<h1>SHA-256, ECDSA, dan RSA pada Transaksi Blockchain</h1>
+<div class="mut">Demo berjalan sepenuhnya di browser Anda (Web Crypto API): ECDSA (kurva P-256) atau RSA-3072 untuk tanda tangan, SHA-256 untuk hash, Merkle root, dan proof of work. Saldo dan akun hanya simulasi.</div>
 
-<section class="card"><h2>1. Akun dan kunci</h2><div id="wallets" class="mono">Membuat pasangan kunci…</div></section>
+<section class="card"><h2>1. Akun dan kunci</h2><div class="row">Algoritma tanda tangan <select id="alg"><option>ECDSA</option><option>RSA</option></select></div><div id="wallets" class="mono">Membuat pasangan kunci…</div></section>
 
 <section class="card"><h2>2. Buat dan tanda tangani transaksi</h2>
 <div class="row">Dari <select id="from"></select> ke <select id="to"></select> jumlah <input id="amt" type="number" min="1" value="25"><button class="p" id="send">Tanda tangani</button><button id="forge">Coba palsukan (kunci penyerang)</button></div>
@@ -32,7 +32,9 @@ table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1p
 <section class="card"><h2>4. Avalanche effect SHA-256</h2>
 <div class="row"><input id="ava" style="flex:1;min-width:200px" value="Alice kirim 100 ke Bob"></div><div id="avaout" class="mono"></div></section>
 
-<section class="card"><h2>5. Bandingkan algoritma di perangkat ini</h2>
+<section class="card"><h2>5. Proof of work dengan SHA-256</h2><div class="mut">Makin banyak nol di awal hash, makin lama mencarinya.</div><div class="row">Jumlah nol <select id="diff"><option>1</option><option>2</option><option selected>3</option><option>4</option></select><button class="p" id="pow">Cari hash</button></div><div id="powout" class="mono"></div></section>
+
+<section class="card"><h2>6. Bandingkan ECDSA dan RSA di perangkat ini</h2>
 <div class="mut">Angka bergantung pada perangkat dan browser, jadi berbeda dari hasil di paper.</div>
 <div class="row"><button class="p" id="bench">Jalankan benchmark</button></div><div id="bout"></div></section>
 </main>
@@ -40,26 +42,26 @@ table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1p
 const $=i=>document.getElementById(i),enc=new TextEncoder(),S=crypto.subtle;
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const sha=async s=>hex(await S.digest('SHA-256',enc.encode(s)));
-const EC={name:'ECDSA',namedCurve:'P-256'},SG={name:'ECDSA',hash:'SHA-256'};
+const ALG={ECDSA:{gen:{name:'ECDSA',namedCurve:'P-256'},sg:{name:'ECDSA',hash:'SHA-256'},fmt:'raw'},RSA:{gen:{name:'RSA-PSS',modulusLength:3072,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},sg:{name:'RSA-PSS',saltLength:32},fmt:'spki'}};let A=ALG.ECDSA;
 const NAMES=['Alice','Bob','Carol'];let W={},pool=[],chain=[],nonce=0,busy=false;
 const body=t=>JSON.stringify({from:t.from,to:t.to,amount:t.amount,nonce:t.nonce});
 const unhex=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16)));
-const verify=t=>S.verify(SG,W[t.from].publicKey,unhex(t.sig),enc.encode(body(t)));
+const verify=t=>S.verify(A.sg,W[t.from].publicKey,unhex(t.sig),enc.encode(body(t)));
 async function merkle(txs){let l=[];for(const t of txs)l.push(await sha(await sha(body(t)+t.sig)));if(!l.length)return await sha('');while(l.length>1){if(l.length%2)l.push(l[l.length-1]);const n=[];for(let i=0;i<l.length;i+=2)n.push(await sha(await sha(l[i]+l[i+1])));l=n}return l[0]}
 const head=b=>b.prev+b.root+b.nonce;
 async function mineBlock(txs){const b={txs,prev:chain.length?chain[chain.length-1].hash:'0'.repeat(64),root:await merkle(txs),nonce:0};do{b.nonce++;b.hash=await sha(head(b))}while(!b.hash.startsWith('00'));return b}
 async function check(){const res=[],seen=new Set();let prev='0'.repeat(64);for(const b of chain){const e=[];
  for(const t of b.txs){if(!await verify(t))e.push('tanda tangan transaksi #'+t.nonce+' tidak valid');if(seen.has(t.nonce))e.push('replay: nonce '+t.nonce+' sudah dipakai');seen.add(t.nonce)}
  if(await merkle(b.txs)!==b.root)e.push('Merkle root tidak cocok');if(await sha(head(b))!==b.hash)e.push('hash header tidak cocok');if(b.prev!==prev)e.push('tautan ke blok sebelumnya putus');prev=b.hash;res.push(e)}return res}
-const line=t=>`#${t.nonce} ${t.from} → ${t.to} : ${t.amount} | sig ${t.sig.slice(0,24)}…`;
+const line=t=>`#${t.nonce} ${t.from} → ${t.to} : ${t.amount} | sig (${t.sig.length/2} byte) ${t.sig.slice(0,24)}…`;
 async function render(){const r=await check();$('chain').innerHTML=chain.map((b,i)=>`<div class="blk ${r[i].length?'x':''}"><b>Blok ${i}</b> <span class="${r[i].length?'bad':'ok'}">${r[i].length?'DITOLAK':'valid'}</span><div class="mono">prev ${b.prev}<br>hash ${b.hash}<br>merkle ${b.root}<br>nonce ${b.nonce}<br>${b.txs.map(line).join('<br>')||'(genesis)'}</div>${r[i].map(x=>`<div class="bad">• ${x}</div>`).join('')}</div>`).join('');
  const bad=r.findIndex(e=>e.length);$('status').innerHTML=bad<0?'<span class="ok">Seluruh rantai valid.</span>':`<span class="bad">Manipulasi terdeteksi mulai blok ${bad}.</span>`;
  $('pool').innerHTML=pool.length?'Menunggu ditambang:<br>'+pool.map(line).join('<br>'):'Belum ada transaksi menunggu.'}
 function msg(t,ok){$('msg').innerHTML=`<span class="${ok?'ok':'bad'}">${t}</span>`}
 async function make(attacker){const from=$('from').value,to=$('to').value,amount=Math.floor(+$('amt').value);
  if(from===to||!(amount>0))return msg('Pilih dua akun berbeda dan jumlah lebih dari 0.');
- const t={from,to,amount,nonce:++nonce};const key=attacker?(await S.generateKey(EC,false,['sign','verify'])).privateKey:W[from].privateKey;
- t.sig=hex(await S.sign(SG,key,enc.encode(body(t))));
+ const t={from,to,amount,nonce:++nonce};const key=attacker?(await S.generateKey(A.gen,false,['sign','verify'])).privateKey:W[from].privateKey;
+ t.sig=hex(await S.sign(A.sg,key,enc.encode(body(t))));
  if(await verify(t)){pool.push(t);msg('Tanda tangan terverifikasi, transaksi masuk antrean.',1)}else msg(`Ditolak: tanda tangan tidak cocok dengan kunci publik ${from}. Penyerang tanpa private key tidak bisa memalsukan transaksi.`)}
 const act=(id,fn)=>$(id).onclick=async()=>{if(busy)return;busy=true;try{await fn();await render()}catch(e){msg('Gagal: '+e.message)}busy=false};
 act('send',()=>make(false));act('forge',()=>make(true));
@@ -68,18 +70,19 @@ const target=()=>chain.findIndex(b=>b.txs.length);
 act('t1',async()=>{const i=target();chain[i].txs[0].amount+=1000});
 act('t2',async()=>{const i=target(),b=chain[i];b.txs[0].amount+=1000;b.root=await merkle(b.txs);do{b.nonce++;b.hash=await sha(head(b))}while(!b.hash.startsWith('00'))});
 act('t3',async()=>{chain.push(await mineBlock([{...chain[target()].txs[0]}]))});
-async function init(){pool=[];chain=[];nonce=0;const o=[];for(const n of NAMES){W[n]=await S.generateKey(EC,false,['sign','verify']);o.push(`<b>${n}</b> public key: ${hex(await S.exportKey('raw',W[n].publicKey)).slice(0,66)}…`)}
+async function init(){pool=[];chain=[];nonce=0;const o=[];for(const n of NAMES){W[n]=await S.generateKey(A.gen,false,['sign','verify']);const pk=hex(await S.exportKey(A.fmt,W[n].publicKey));o.push(`<b>${n}</b> public key (${pk.length/2} byte): ${pk.slice(0,66)}…`)}
  $('wallets').innerHTML=o.join('<br>')+'<br>Private key disimpan non-extractable di memori dan tidak ditampilkan.';
  $('from').innerHTML=$('to').innerHTML=NAMES.map(n=>`<option>${n}</option>`).join('');$('to').value='Bob';
  chain.push(await mineBlock([]));
- const t={from:'Alice',to:'Bob',amount:100,nonce:++nonce};t.sig=hex(await S.sign(SG,W.Alice.privateKey,enc.encode(body(t))));chain.push(await mineBlock([t]));const u={from:'Bob',to:'Carol',amount:40,nonce:++nonce};u.sig=hex(await S.sign(SG,W.Bob.privateKey,enc.encode(body(u))));chain.push(await mineBlock([u]));$('msg').innerHTML='';await render()}
+ const t={from:'Alice',to:'Bob',amount:100,nonce:++nonce};t.sig=hex(await S.sign(A.sg,W.Alice.privateKey,enc.encode(body(t))));chain.push(await mineBlock([t]));const u={from:'Bob',to:'Carol',amount:40,nonce:++nonce};u.sig=hex(await S.sign(A.sg,W.Bob.privateKey,enc.encode(body(u))));chain.push(await mineBlock([u]));$('msg').innerHTML='';await render()}
 act('reset',init);
+$('alg').onchange=async()=>{if(busy){$('alg').value=A===ALG.RSA?'RSA':'ECDSA';return}busy=true;A=ALG[$('alg').value];$('wallets').textContent='Membuat pasangan kunci…';$('status').textContent='';$('chain').innerHTML='';try{await init()}catch(e){msg('Gagal: '+e.message)}busy=false};
+$('pow').onclick=async()=>{const b=$('pow');b.disabled=true;const z='0'.repeat(+$('diff').value),base='blok-demo-'+Date.now()+'-';let n=0,h;const t=performance.now();do{h=await sha(await sha(base+ ++n));if(n%2000===0)$('powout').textContent='Percobaan: '+n}while(!h.startsWith(z));$('powout').textContent=`Ditemukan setelah ${n} percobaan, ${((performance.now()-t)/1000).toFixed(2)} detik. Hash: ${h}`;b.disabled=false};
 async function ava(){const s=$('ava').value,flip=s.length?s.slice(0,-1)+String.fromCharCode(s.charCodeAt(s.length-1)^1):'a';const a=await sha(s),b=await sha(flip);let d=0;for(let i=0;i<64;i++){let x=parseInt(a[i],16)^parseInt(b[i],16);while(x){d+=x&1;x>>=1}}
  $('avaout').textContent='';[['Input asli',a],['1 bit diubah',b],['Bit berbeda',`${d} dari 256 (${(d/2.56).toFixed(1)}%)`]].forEach(([k,v])=>{const e=document.createElement('div');e.textContent=k+': '+v;$('avaout').appendChild(e)})}
 $('ava').oninput=ava;
 $('bench').onclick=async()=>{const btn=$('bench');btn.disabled=true;const data=enc.encode('x'.repeat(200));let rows='';
- const algos=[['ECDSA P-256',EC,SG],['Ed25519',{name:'Ed25519'},{name:'Ed25519'}],['RSA-PSS 3072',{name:'RSA-PSS',modulusLength:3072,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},{name:'RSA-PSS',saltLength:32}]];
- for(const [n,g,p] of algos){$('bout').textContent='Menguji '+n+'…';try{const k=await S.generateKey(g,false,['sign','verify']);const N=200;let s,t=performance.now();for(let i=0;i<N;i++)s=await S.sign(p,k.privateKey,data);const sg=(performance.now()-t)/N;t=performance.now();for(let i=0;i<N;i++)await S.verify(p,k.publicKey,s,data);const v=(performance.now()-t)/N;rows+=`<tr><td>${n}</td><td>${sg.toFixed(3)}</td><td>${v.toFixed(3)}</td><td>${s.byteLength}</td></tr>`}catch(e){rows+=`<tr><td>${n}</td><td colspan="3">tidak didukung browser ini</td></tr>`}}
- $('bout').innerHTML='<table><tr><th>Algoritma</th><th>Sign (ms)</th><th>Verify (ms)</th><th>Ukuran signature (byte)</th></tr>'+rows+'</table>';btn.disabled=false};
+ for(const [n,c] of [['ECDSA P-256',ALG.ECDSA],['RSA-3072',ALG.RSA]]){$('bout').textContent='Menguji '+n+'…';try{let t=performance.now();const k=await S.generateKey(c.gen,false,['sign','verify']);const kg=performance.now()-t;const N=200;let g;t=performance.now();for(let i=0;i<N;i++)g=await S.sign(c.sg,k.privateKey,data);const sg=(performance.now()-t)/N;t=performance.now();for(let i=0;i<N;i++)await S.verify(c.sg,k.publicKey,g,data);const v=(performance.now()-t)/N;rows+=`<tr><td>${n}</td><td>${kg.toFixed(1)}</td><td>${sg.toFixed(3)}</td><td>${v.toFixed(3)}</td><td>${g.byteLength}</td></tr>`}catch(e){rows+=`<tr><td>${n}</td><td colspan="4">tidak didukung browser ini</td></tr>`}}
+ $('bout').innerHTML='<table><tr><th>Algoritma</th><th>Buat kunci (ms)</th><th>Sign (ms)</th><th>Verify (ms)</th><th>Signature (byte)</th></tr>'+rows+'</table>';btn.disabled=false};
 if(!S)$('wallets').textContent='Browser ini tidak mendukung Web Crypto.';else{busy=true;init().then(()=>{busy=false;ava()})}
 </script></body></html>
